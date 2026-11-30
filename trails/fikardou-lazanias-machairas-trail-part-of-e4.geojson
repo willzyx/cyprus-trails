@@ -1931,11 +1931,6 @@
     },
     {
       "type": "Feature",
-      "properties": {"kind": "waypoint", "name": "Photo", "type": "Religious site"},
-      "geometry": {"type": "Point", "coordinates": [33.198841, 34.940322, 232.0]}
-    },
-    {
-      "type": "Feature",
       "properties": {"kind": "waypoint", "name": "View of Makheras monastery", "type": "Photo"},
       "geometry": {"type": "Point", "coordinates": [33.172301, 34.949851, 953.0]}
     },

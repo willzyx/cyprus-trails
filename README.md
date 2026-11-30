@@ -106,6 +106,16 @@ smoothing recovers a sensible total from it for every track. Only when a page
 has no such figures does `trails.py` estimate them itself, from the elevation
 averaged over 50 m of track and counted with a 3 m hysteresis.
 
+A link to a localized Wikiloc site (`nb.wikiloc.com/fottur-loeyper/…`) is fetched
+from `www.wikiloc.com`, which redirects any trail path to its English page, and the
+English link (the page's `hreflang="en"` alternate) is what gets stored, so the
+difficulty, trail type and activity are always in English. A page saved from a
+localized site keeps its language; `trails.py` warns and names the English page to
+save instead.
+
+Waypoints more than 200 m from the track are dropped, with a note: Wikiloc photo
+waypoints keep the camera's geotag, which is sometimes far off the trail.
+
 Photos, descriptions and author details are not copied.
 
 A GPX file is read with the standard-library XML parser (files with a DOCTYPE are

@@ -44,6 +44,7 @@ ELE_SMOOTHING_M = 50.0     # elevation is averaged over this stretch of track be
 ASCENT_THRESHOLD_M = 3.0   # ...and counted with this hysteresis, so GPS elevation noise does not add up
 LOOP_MAX_GAP_M = 200.0     # start and end closer than this => loop
 BAND_RADIUS_M = 50.0       # half-width of a trail's band on the map; also the default patch tolerance
+WAYPOINT_MAX_OFF_M = 200.0  # Wikiloc waypoints farther than this from the track are dropped (stray photo geotags)
 JSON_WIDTH = 120           # containers shorter than this are written on one line
 STATUSES = ("done", "todo")
 
@@ -56,6 +57,9 @@ MAPDATA_RE = re.compile(r"\bmapData\s*=\s*\{")
 MEASURES_RE = re.compile(r"\bspaMeasures\s*:\s*\{")
 HEIGHT_TO_M = {"ft": 0.3048, "m": 1.0}
 DIFFICULTY_RE = re.compile(r'difficulty-label--\d+">\s*([^<]+?)\s*<')
+EN_ALTERNATE_RE = re.compile(r'<link\b[^>]*\bhreflang="en"[^>]*>')
+HREF_RE = re.compile(r'\bhref="([^"]+)"')
+PAGE_LANG_RE = re.compile(r'<html\b[^>]*\blang="([^"]+)"')
 
 
 class TrailError(Exception):
@@ -67,15 +71,42 @@ class TrailError(Exception):
 # --------------------------------------------------------------------------
 
 def parse_wikiloc_url(url: str) -> dict:
-    """Split a Wikiloc trail URL into its canonical form, slug, numeric id and activity."""
+    """Split a Wikiloc trail URL into its canonical form, slug, numeric id and activity.
+
+    A link to a localized site (nb.wikiloc.com/fottur-loeyper/…) is moved to www.wikiloc.com,
+    which redirects any trail path to the English page, so the page is fetched in English.
+    Its category, and with it the activity, stays localized until ``english_source`` reads
+    the English link off the page.
+    """
     parts = urllib.parse.urlsplit(url.strip())
-    canonical = f"https://{parts.netloc.lower()}{parts.path.rstrip('/')}"
-    match = URL_RE.match(canonical)
+    path = parts.path.rstrip("/")
+    match = URL_RE.match(f"https://{parts.netloc.lower()}{path}")
     if not match:
         raise TrailError(f"not a Wikiloc trail URL: {url}")
     category = match["category"]
     activity = category[: -len("-trails")] if category.endswith("-trails") else category
-    return {"url": canonical, "slug": match["slug"], "num": match["num"], "activity": activity}
+    return {"url": f"https://www.wikiloc.com{path}", "slug": match["slug"], "num": match["num"],
+            "activity": activity}
+
+
+def english_source(page_html: str, source: dict) -> dict:
+    """``source`` with the page's English link (its hreflang="en" alternate) and the activity
+    from it, so a trail opened on a localized site is stored like one opened in English."""
+    link = EN_ALTERNATE_RE.search(page_html)
+    href = HREF_RE.search(link.group(0)) if link else None
+    if href:
+        try:
+            english = parse_wikiloc_url(html.unescape(href.group(1)))
+        except TrailError:
+            return source
+        if english["num"] == source["num"]:
+            return english
+    return source
+
+
+def page_language(page_html: str) -> str | None:
+    match = PAGE_LANG_RE.search(page_html)
+    return match.group(1) if match else None
 
 
 class _Reader:
@@ -330,6 +361,37 @@ def haversine_m(a: tuple, b: tuple) -> float:
     return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
 
 
+def distance_to_track_m(point: tuple, parts: list[list[tuple]]) -> float:
+    """Shortest distance from ``point`` to the track's lines (not just to its points, so
+    long straight stretches of a drawn route count too). Uses a flat projection around
+    ``point``, which is accurate to well under a metre at the distances that matter here."""
+    kx = math.radians(1) * EARTH_RADIUS_M * math.cos(math.radians(point[1]))
+    ky = math.radians(1) * EARTH_RADIUS_M
+    best = math.inf
+    for part in parts:
+        xy = [((p[0] - point[0]) * kx, (p[1] - point[1]) * ky) for p in part]
+        for (ax, ay), (bx, by) in zip(xy, xy[1:] or xy):
+            dx, dy = bx - ax, by - ay
+            length2 = dx * dx + dy * dy
+            t = max(0.0, min(1.0, -(ax * dx + ay * dy) / length2)) if length2 else 0.0
+            best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
+
+def drop_stray_waypoints(page: dict, max_off_m: float = WAYPOINT_MAX_OFF_M) -> list[tuple[dict, float]]:
+    """Remove the waypoints farther than ``max_off_m`` from the track; return them with their
+    distance. Wikiloc photo waypoints keep the camera's geotag, which can be far off the trail."""
+    kept, dropped = [], []
+    for wp in page["waypoints"]:
+        off = distance_to_track_m((wp["lon"], wp["lat"]), page["parts"])
+        if off > max_off_m:
+            dropped.append((wp, off))
+        else:
+            kept.append(wp)
+    page["waypoints"] = kept
+    return dropped
+
+
 def smoothed_elevations(part: list[tuple], window_m: float = ELE_SMOOTHING_M) -> list[float]:
     """Moving average of elevation over ``window_m`` metres of track centred on each point."""
     cum = [0.0]
@@ -531,7 +593,16 @@ def import_trail(url: str, *, trail_id: str | None = None, name: str | None = No
 
     if keep_name and name is None:
         name = load_track_properties(trail_id).get("name")
-    page = parse_page(page_html if page_html is not None else fetch_page(source["url"]))
+    if page_html is None:
+        page_html = fetch_page(source["url"])
+    source = english_source(page_html, source)
+    lang = page_language(page_html)
+    if lang and lang.split("-")[0].lower() != "en":
+        print(f"warning: {trail_id}: the page is in '{lang}', so difficulty and trail type will not be "
+              f"in English; save {source['url']} from the browser instead", file=sys.stderr)
+    page = parse_page(page_html)
+    for wp, off in drop_stray_waypoints(page):
+        print(f"{trail_id}: dropped waypoint \"{wp['name']}\", {off:.0f} m off the track")
     return save_trail(trail_id, page, source, name or page["name"] or trail_id, status)
 
 

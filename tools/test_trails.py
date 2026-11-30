@@ -146,6 +146,29 @@ class UrlTest(unittest.TestCase):
         with self.assertRaises(trails.TrailError):
             trails.parse_wikiloc_url("https://example.com/hiking-trails/foo-123")
 
+    LOCALIZED = "https://nb.wikiloc.com/fottur-loeyper/fikardou-lazanias-machairas-trail-part-of-e4-62860930"
+    ENGLISH = "https://www.wikiloc.com/hiking-trails/fikardou-lazanias-machairas-trail-part-of-e4-62860930"
+
+    def test_localized_site_is_fetched_from_www(self):
+        info = trails.parse_wikiloc_url(self.LOCALIZED)
+        self.assertEqual(info["url"],
+                         "https://www.wikiloc.com/fottur-loeyper/fikardou-lazanias-machairas-trail-part-of-e4-62860930")
+        self.assertEqual((info["slug"], info["num"]), ("fikardou-lazanias-machairas-trail-part-of-e4", "62860930"))
+
+    def test_english_source_from_the_page(self):
+        source = trails.parse_wikiloc_url(self.LOCALIZED)
+        page = (f'<html lang="nb"><link rel="alternate" href="{self.ENGLISH}" hreflang="en" />'
+                '<link rel="alternate" href="https://es.wikiloc.com/rutas-senderismo/x-62860930" hreflang="es" />')
+        english = trails.english_source(page, source)
+        self.assertEqual((english["url"], english["activity"]), (self.ENGLISH, "hiking"))
+        self.assertEqual(trails.page_language(page), "nb")
+
+    def test_english_source_ignores_missing_or_foreign_links(self):
+        source = trails.parse_wikiloc_url(self.LOCALIZED)
+        self.assertIs(trails.english_source("<html>", source), source)
+        other = '<link rel="alternate" href="https://www.wikiloc.com/hiking-trails/other-1" hreflang="en" />'
+        self.assertIs(trails.english_source(other, source), source)
+
 
 class PageTest(unittest.TestCase):
     SOURCE = trails.parse_wikiloc_url("https://www.wikiloc.com/hiking-trails/test-trail-1")
@@ -194,6 +217,21 @@ class PageTest(unittest.TestCase):
         self.assertEqual(props["ascent_m"], 0)
         self.assertGreater(props["descent_m"], 80)  # LINE drops from ~698 m to 605 m
         self.assertNotIn("trail_type", props)
+
+    def test_distance_to_track_counts_the_lines_between_points(self):
+        parts = [[(33.0, 35.0), (33.01, 35.0)]]  # one straight stretch of ~910 m
+        self.assertAlmostEqual(trails.distance_to_track_m((33.005, 35.001), parts), 111.2, delta=0.5)
+        self.assertAlmostEqual(trails.distance_to_track_m((33.02, 35.0), parts), 911, delta=1)
+
+    def test_stray_waypoints_are_dropped(self):
+        page = {"parts": [[(33.0, 35.0, 0), (33.01, 35.0, 0)]], "waypoints": [
+            {"name": "On", "lon": 33.005, "lat": 35.0001},
+            {"name": "Near", "lon": 33.005, "lat": 35.0015},   # ~170 m: kept
+            {"name": "Far", "lon": 33.019, "lat": 35.0}]}     # ~820 m past the end
+        dropped = trails.drop_stray_waypoints(page)
+        self.assertEqual([wp["name"] for wp in page["waypoints"]], ["On", "Near"])
+        self.assertEqual([wp["name"] for wp, _ in dropped], ["Far"])
+        self.assertAlmostEqual(dropped[0][1], 820, delta=1)
 
     def test_page_without_track_data(self):
         with self.assertRaises(trails.TrailError):
