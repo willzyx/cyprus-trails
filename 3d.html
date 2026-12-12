@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trail in 3D — Cyprus Hiking Trails</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥾</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet museum showcase: a piece of mountain under glass, few words
+   IDEA: a relief diorama from a local history museum
+   PICTURE: the model itself: imagery on the relief, a cut through the ground on the sides, the trail as an orange thread
+   COLOUR and TYPE: night slate ground, orange trail, gold cursor; Barlow Condensed (like trail signposts) + Barlow
+   LAYOUT: the model fills the screen, trail card top left, controls top right, elevation profile as a strip at the bottom */
+:root{color-scheme:dark;--panel:rgba(12,21,23,.8);--ink:#e8eee9;--mute:#9db0a9;--line:rgba(232,238,233,.14);--accent:#ff6a2b;--gold:#ffd34d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 90% at 50% 38%,#203132 0%,#0d1719 58%,#060b0c 100%);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+#scene{position:fixed;inset:0}
+#scene canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+.panel{position:fixed;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+#info{top:16px;left:16px;width:min(380px,calc(100vw - 32px))}
+h1{font:600 32px/1.05 'Barlow Condensed',sans-serif;margin:12px 0 4px;text-wrap:balance}
+.sub{color:var(--mute);font-size:14px}
+.sub a{color:var(--ink)}
+.back{display:inline-flex;align-items:center;min-height:32px;margin:-6px 0 6px;color:var(--mute);text-decoration:none;font-size:14px}
+.back:hover{color:var(--ink)}
+select{width:100%;font:500 16px Barlow,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px}
+select option{background:#13201f}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 12px;margin-top:12px}
+.stats b{display:block;font:600 24px/1.05 'Barlow Condensed',sans-serif;white-space:nowrap}
+.stats span{font-size:13px;color:var(--mute);white-space:nowrap}
+#ctrl{top:16px;right:16px;width:250px;display:grid;gap:2px}
+.row{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer;user-select:none}
+.row output{margin-left:auto;font:600 20px 'Barlow Condensed',sans-serif}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0}
+.btns{display:flex;gap:8px;margin-top:8px}
+button{flex:1;font:500 15px Barlow,sans-serif;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.15)}
+button.on{background:var(--accent);border-color:var(--accent);color:#1b0a02}
+:is(button,select,input):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.hint{font-size:13px;color:var(--mute);margin-top:8px}
+#prof{left:16px;right:16px;bottom:16px;height:150px;padding:10px 14px 6px;display:grid;grid-template-rows:auto 1fr}
+#prof .head{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--mute)}
+#readout{color:var(--ink);font:600 18px/1.2 'Barlow Condensed',sans-serif;white-space:nowrap}
+#psvg{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#psvg text{fill:var(--mute);font:13px Barlow,sans-serif}
+#status{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 18px;font-size:16px;max-width:calc(100vw - 32px);text-align:center}
+#status.err{border-color:#e5484d;color:#ffb4b4}
+#status[hidden]{display:none}
+.attr{position:fixed;right:20px;bottom:172px;font-size:12px;color:var(--mute);text-shadow:0 1px 2px #000;text-align:right}
+@media(max-width:760px){
+  #ctrl{top:auto;bottom:178px;left:16px;right:16px;width:auto;grid-template-columns:1fr 1fr;padding:8px 12px}
+  #ctrl .full{grid-column:1/-1}.hint,.attr{display:none}
+  h1{font-size:26px}.stats b{font-size:20px}
+}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="scene"></div>
+
+<section id="info" class="panel">
+  <a class="back" href="./">← Trails map</a>
+  <select id="sel" aria-label="Trail"></select>
+  <h1 id="name">Trail in 3D</h1>
+  <div class="sub" id="sub">A relief model of a trail: satellite imagery over elevation</div>
+  <div class="stats" id="stats"></div>
+</section>
+
+<section id="ctrl" class="panel">
+  <label class="row full" for="ex">Relief height <output id="exv">×1.5</output></label>
+  <input class="full" id="ex" type="range" min="1" max="4" step="0.1" value="1.5" aria-label="Vertical exaggeration">
+  <label class="row"><input id="rot" type="checkbox" checked> Rotate</label>
+  <label class="row"><input id="lit" type="checkbox" checked> Shading</label>
+  <label class="row full"><input id="xray" type="checkbox" checked> Trail behind hills</label>
+  <div class="btns full"><button id="play" type="button">Walk ▶</button><button id="reset" type="button">Reset view</button></div>
+  <div class="hint full">Drag: rotate · wheel: zoom to the cursor · right-drag: move · double-click: orbit around a point</div>
+</section>
+
+<section id="prof" class="panel">
+  <div class="head"><span>Elevation profile</span><span id="readout">Hover over the profile</span></div>
+  <svg id="psvg" aria-label="Elevation profile"></svg>
+</section>
+
+<div class="attr">Imagery © Esri, Maxar, Earthstar Geographics · Elevation: AWS Terrain Tiles (SRTM) · Trails: Wikiloc</div>
+<div id="status">Loading…</div>
+
+<script type="module">
+{
+const THREE = await import('three');
+const {OrbitControls} = await import('three/addons/controls/OrbitControls.js');
+const {Line2} = await import('three/addons/lines/Line2.js');
+const {LineMaterial} = await import('three/addons/lines/LineMaterial.js');
+const {LineGeometry} = await import('three/addons/lines/LineGeometry.js');
+
+const DATA = 'trails/';
+const SAT = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const DEM = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const EARTH = 40075016.686, DEFAULT = 'atalanti-trail-mount-olympos-troodos';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pretty = s => s.replace(/^cy-/, '').replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
+
+// Web Mercator in [0,1]
+const mx = lon => (lon + 180) / 360;
+const my = lat => { const s = Math.sin(lat * Math.PI / 180); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+const ylat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
+
+// ---------- scene
+const host = $('scene');
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 1e6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * .62; controls.autoRotate = true; controls.autoRotateSpeed = .7;
+controls.screenSpacePanning = false; // right-drag moves along the ground, like a map
+controls.zoomToCursor = true;        // pinch zooms toward the fingers; the wheel is handled below
+const stopAuto = () => { controls.autoRotate = false; $('rot').checked = false; };
+controls.addEventListener('start', () => { stopAuto(); fly = null; zoomLog = 0; });
+scene.add(new THREE.HemisphereLight(0xeef3ff, 0x4a3d2e, 1.6));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(.35, 1.2, 1); // high from the south, like the sun in the imagery
+scene.add(sun);
+
+const lineMats = [];
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  const off = ($('prof').offsetHeight + 16) / 2; // centre the model in the space above the profile
+  camera.setViewOffset(w, h + 2 * off, 0, 2 * off, w, h); camera.updateProjectionMatrix();
+  for (const m of lineMats) m.resolution.set(w, h);
+  drawProfile();
+}
+const sceneObs = new ResizeObserver(resize); sceneObs.observe(host);
+
+function dotTex(fill, ring) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.beginPath(); g.arc(32, 32, 25, 0, 7);
+  g.fillStyle = fill; g.fill(); g.lineWidth = 9; g.strokeStyle = ring; g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function sprite(tex, size) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, sizeAttenuation: false, depthTest: false, transparent: true}));
+  s.scale.setScalar(size); s.renderOrder = 10; s.visible = false; scene.add(s); return s;
+}
+const marker = sprite(dotTex('#ffd34d', '#2a1a02'), .034);
+const startPin = sprite(dotTex('#ffffff', '#1f7a4a'), .024);
+const endPin = sprite(dotTex('#ffffff', '#b3261e'), .024);
+
+// ---------- state
+let index = {}, model = null, trail = null, T = null, exag = 1.5, loadId = 0, play = null;
+let fly = null, zoomLog = 0, zoomAt = null;
+
+function status(text, err) {
+  const s = $('status');
+  s.hidden = !text; s.textContent = text || ''; s.classList.toggle('err', !!err);
+}
+
+// ---------- tiles
+async function bitmap(url) {
+  try {
+    const r = await fetch(url); if (!r.ok) return null;
+    return await createImageBitmap(await r.blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+  } catch { return null; }
+}
+async function pool(tasks, n) {
+  let i = 0;
+  const run = async () => { while (i < tasks.length) await tasks[i++](); };
+  await Promise.all(Array.from({length: n}, run));
+}
+// Canvas covering bbox b (mercator units) exactly, at tile zoom z.
+async function mosaic(b, z, url, fill, onTile, read) {
+  const n = 2 ** z, s = 256 * n, ox = Math.round(b.x0 * s), oy = Math.round(b.y0 * s);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(b.x1 * s) - ox; cv.height = Math.round(b.y1 * s) - oy;
+  const g = cv.getContext('2d', {willReadFrequently: read});
+  g.imageSmoothingEnabled = false; g.fillStyle = fill; g.fillRect(0, 0, cv.width, cv.height);
+  const tasks = [];
+  for (let ty = Math.floor(b.y0 * n); ty <= Math.floor(b.y1 * n); ty++)
+    for (let tx = Math.floor(b.x0 * n); tx <= Math.floor(b.x1 * n); tx++)
+      tasks.push(async () => {
+        const bm = await bitmap(url(z, tx, ty));
+        if (bm) { g.drawImage(bm, tx * 256 - ox, ty * 256 - oy); bm.close(); }
+        onTile();
+      });
+  onTile(0, tasks.length);
+  await pool(tasks, 12);
+  return cv;
+}
+
+// ---------- load a trail
+async function load(slug) {
+  const id = ++loadId; stopPlay(); setCursor(null);
+  status('Loading the trail…');
+  let gj;
+  try { const r = await fetch(DATA + encodeURIComponent(slug) + '.geojson'); if (!r.ok) throw new Error('HTTP ' + r.status); gj = await r.json(); }
+  catch (e) { if (id === loadId) status('Could not load the trail: ' + e.message, true); return; }
+  if (id !== loadId) return;
+  const f = (gj.features || []).find(f => /LineString/.test(f.geometry?.type || ''));
+  if (!f) return status('The trail file has no track line', true);
+  const line = f.geometry.type === 'MultiLineString' ? f.geometry.coordinates.flat() : f.geometry.coordinates;
+  if (line.length < 2) return status('The track is too short', true);
+  showInfo(f.properties || {}, slug);
+
+  let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+  for (const [lon, lat] of line) { const x = mx(lon), y = my(lat); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, M = EARTH * Math.cos(ylat(cy) * Math.PI / 180);
+  const side = Math.max(x1 - x0, y1 - y0) * 1.3 + 600 / M;
+  const b = {x0: cx - side / 2, x1: cx + side / 2, y0: cy - side / 2, y1: cy + side / 2};
+  const maxTex = Math.min(4096, renderer.capabilities.maxTextureSize);
+  const zs = Math.min(17, Math.floor(Math.log2(maxTex / (side * 256))));
+  const zd = Math.max(8, Math.min(13, Math.floor(Math.log2(512 / (side * 256)))));
+
+  const prog = {'Elevation': [0, 0], 'Imagery': [0, 0]};
+  const tick = k => (d, t) => {
+    if (t !== undefined) prog[k][1] = t; else prog[k][0]++;
+    if (id === loadId) status(Object.entries(prog).map(([k, [d, t]]) => `${k}: ${d} of ${t}`).join(' · '));
+  };
+  const [dem, sat] = await Promise.all([
+    mosaic(b, zd, DEM, '#800000', tick('Elevation'), true), // rgb(128,0,0) decodes to 0 m
+    mosaic(b, zs, SAT, '#33413c', tick('Imagery'), false),
+  ]);
+  if (id !== loadId) return;
+  status('Building the model…');
+  await new Promise(requestAnimationFrame);
+  build(line, b, side, M, dem, sat);
+  status(null);
+}
+
+function build(line, b, side, M, dem, sat) {
+  disposeModel();
+  const S = side * M; // metres
+  const DW = dem.width, DH = dem.height;
+  const px = dem.getContext('2d').getImageData(0, 0, DW, DH).data;
+  const hts = new Float32Array(DW * DH);
+  for (let i = 0; i < hts.length; i++) hts[i] = Math.max(0, px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768);
+  const H = (u, v) => {
+    const x = Math.min(DW - 1, Math.max(0, u * DW - .5)), y = Math.min(DH - 1, Math.max(0, v * DH - .5));
+    const i = Math.floor(x), j = Math.floor(y), i1 = Math.min(i + 1, DW - 1), j1 = Math.min(j + 1, DH - 1), fx = x - i, fy = y - j;
+    return (hts[j * DW + i] * (1 - fx) + hts[j * DW + i1] * fx) * (1 - fy) + (hts[j1 * DW + i] * (1 - fx) + hts[j1 * DW + i1] * fx) * fy;
+  };
+
+  // terrain grid
+  const N = Math.min(401, Math.max(129, DW + 1));
+  const pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2);
+  let hmin = Infinity, hmax = -Infinity;
+  for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) {
+    const u = i / (N - 1), v = j / (N - 1), h = H(u, v);
+    pos[3 * k] = (u - .5) * S; pos[3 * k + 1] = h; pos[3 * k + 2] = (v - .5) * S;
+    uv[2 * k] = u; uv[2 * k + 1] = 1 - v;
+    hmin = Math.min(hmin, h); hmax = Math.max(hmax, h);
+  }
+  for (let k = 0; k < N * N; k++) pos[3 * k + 1] -= hmin;
+  const idx = new Uint32Array((N - 1) * (N - 1) * 6);
+  for (let j = 0, q = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const a = j * N + i, bb = a + 1, c = a + N, d = c + 1;
+    idx.set([a, c, bb, bb, c, d], q); q += 6;
+  }
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  tg.setIndex(new THREE.BufferAttribute(idx, 1));
+  tg.computeVertexNormals();
+
+  const tex = new THREE.CanvasTexture(sat);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const lit = new THREE.MeshStandardMaterial({map: tex, roughness: 1, metalness: 0});
+  const flat = new THREE.MeshBasicMaterial({map: tex});
+  const terrain = new THREE.Mesh(tg, $('lit').checked ? lit : flat);
+
+  // walls: a cut through the ground on all four sides
+  const thick = Math.max((hmax - hmin) * .15, S * .02);
+  const top = new THREE.Color('#7d6448'), bottom = new THREE.Color('#231c15');
+  const wallMat = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 1, side: THREE.DoubleSide});
+  const land = new THREE.Group(); land.add(terrain);
+  const edges = [[0, 1], [(N - 1) * N, 1], [0, N], [N - 1, N]]; // north, south, west, east: start, stride
+  for (const [s0, st] of edges) {
+    const p = new Float32Array(N * 6), c = new Float32Array(N * 6), ix = [];
+    for (let k = 0; k < N; k++) {
+      const s = (s0 + k * st) * 3;
+      p.set([pos[s], pos[s + 1], pos[s + 2], pos[s], -thick, pos[s + 2]], 6 * k);
+      c.set([top.r, top.g, top.b, bottom.r, bottom.g, bottom.b], 6 * k);
+      if (k < N - 1) ix.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 2, 2 * k + 1, 2 * k + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    g.setIndex(ix); g.computeVertexNormals();
+    land.add(new THREE.Mesh(g, wallMat));
+  }
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({color: 0x17120d, side: THREE.DoubleSide}));
+  base.position.y = -thick; land.add(base);
+  land.scale.y = exag;
+  model = new THREE.Group(); model.add(land); scene.add(model);
+
+  // trail: resampled so it follows the ground between GPS points
+  const raw = line.map(([lon, lat, e]) => ({u: (mx(lon) - b.x0) / side, v: (my(lat) - b.y0) / side, e}));
+  const dist = [0];
+  for (let i = 1; i < raw.length; i++) dist[i] = dist[i - 1] + S * Math.hypot(raw[i].u - raw[i - 1].u, raw[i].v - raw[i - 1].v);
+  const total = dist[dist.length - 1];
+  const K = Math.max(2, Math.min(4000, Math.ceil(total / Math.max(2, S / 2000))));
+  const rs = [];
+  for (let k = 0, s = 0; k <= K; k++) {
+    const d = total * k / K;
+    while (s < raw.length - 2 && dist[s + 1] < d) s++;
+    const A = raw[s], B = raw[s + 1], f = dist[s + 1] > dist[s] ? (d - dist[s]) / (dist[s + 1] - dist[s]) : 0;
+    const u = A.u + (B.u - A.u) * f, v = A.v + (B.v - A.v) * f, g = H(u, v);
+    const e = A.e != null && B.e != null ? A.e + (B.e - A.e) * f : g;
+    rs.push({u, v, d, e, g: g - hmin});
+  }
+  T = {S, H, rs, total, hmin, hmax, thick, tex, mats: [lit, flat, wallMat], terrain, land,
+       loop: S * Math.hypot(raw[0].u - raw.at(-1).u, raw[0].v - raw.at(-1).v) < 150};
+  buildTrail();
+  fitView();
+  drawProfile();
+}
+
+const trailPos = p => new THREE.Vector3((p.u - .5) * T.S, p.g * exag + Math.max(3, T.S / 900), (p.v - .5) * T.S);
+
+function buildTrail() {
+  if (trail) { model.remove(trail); disposeTree(trail); }
+  const P = new Float32Array(T.rs.length * 3);
+  T.rs.forEach((p, i) => trailPos(p).toArray(P, 3 * i));
+  const w = host.clientWidth, h = host.clientHeight;
+  const mk = (color, linewidth, opts, order) => {
+    const g = new LineGeometry(); g.setPositions(P);
+    const m = new LineMaterial({color, linewidth, worldUnits: false, ...opts}); m.resolution.set(w, h); lineMats.push(m);
+    const l = new Line2(g, m); l.renderOrder = order; return l;
+  };
+  trail = new THREE.Group();
+  // drawn only where the ground is in front of the trail
+  const xray = mk(0xff6a2b, 2.5, {transparent: true, opacity: .4, depthFunc: THREE.GreaterDepth, depthWrite: false}, 1);
+  xray.name = 'xray'; xray.visible = $('xray').checked;
+  // the outline writes no depth, so the line on top never loses to it at segment joints
+  trail.add(xray, mk(0x2a1206, 7.5, {depthWrite: false}, 2), mk(0xff6a2b, 4, {}, 3));
+  model.add(trail);
+  startPin.position.copy(trailPos(T.rs[0])); startPin.visible = true;
+  endPin.position.copy(trailPos(T.rs.at(-1))); endPin.visible = !T.loop;
+}
+
+function fitView() {
+  const S = T.S;
+  controls.target.set(0, (T.hmax - T.hmin) * exag * .3, 0);
+  camera.near = S / 2000; camera.far = S * 30; camera.updateProjectionMatrix();
+  camera.position.setFromSpherical(new THREE.Spherical(S * 2.3, 1.0, .35)).add(controls.target);
+  controls.minDistance = S * .012; controls.maxDistance = S * 4;
+  fly = null; zoomLog = 0;
+  controls.update();
+}
+
+// ---------- looking closer: zoom to the point under the cursor, double-click to orbit around a point
+const caster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// The point of the model under the cursor: march along the ray over the height field, then bisect.
+function pick(cx, cy) {
+  if (!T) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
+  caster.setFromCamera(ndc, camera);
+  const {origin: o, direction: d} = caster.ray;
+  const below = t => {
+    const u = (o.x + d.x * t) / T.S + .5, v = (o.z + d.z * t) / T.S + .5;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 && o.y + d.y * t <= (T.H(u, v) - T.hmin) * exag;
+  };
+  const dt = T.S / 1500, tmax = camera.position.length() + T.S * 3;
+  for (let t = dt; t < tmax; t += dt) if (below(t)) {
+    let a = t - dt, b = t;
+    for (let k = 0; k < 20; k++) { const m = (a + b) / 2; if (below(m)) b = m; else a = m; }
+    return caster.ray.at(b, new THREE.Vector3());
+  }
+  // past the edge of the model: the level of the orbit centre
+  return caster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -controls.target.y), new THREE.Vector3());
+}
+// Keep the orbit centre over the model, so zooming out at an edge cannot lose it.
+function keepTarget() {
+  const lim = T.S * .6, t = controls.target;
+  const dx = THREE.MathUtils.clamp(t.x, -lim, lim) - t.x, dz = THREE.MathUtils.clamp(t.z, -lim, lim) - t.z;
+  t.x += dx; t.z += dz; camera.position.x += dx; camera.position.z += dz;
+}
+// Scale camera and orbit centre about the picked point: it stays under the cursor.
+function stepZoom() {
+  if (!T || !zoomAt || Math.abs(zoomLog) < 1e-4) { zoomLog = 0; return; }
+  const step = zoomLog * .3; zoomLog -= step;
+  const dist = camera.position.distanceTo(controls.target);
+  const nd = THREE.MathUtils.clamp(dist * Math.exp(step), controls.minDistance, controls.maxDistance);
+  if (Math.abs(nd - dist) < 1e-6 * dist) { zoomLog = 0; return; }
+  const f = nd / dist;
+  camera.position.sub(zoomAt).multiplyScalar(f).add(zoomAt);
+  controls.target.sub(zoomAt).multiplyScalar(f).add(zoomAt);
+  keepTarget();
+}
+// Capture phase on the parent, so OrbitControls never sees the wheel and its zoom-to-centre.
+host.addEventListener('wheel', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (!T) return;
+  const p = pick(e.clientX, e.clientY); if (!p) return;
+  stopAuto(); fly = null; zoomAt = p;
+  zoomLog += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1) * .0015;
+}, {capture: true, passive: false});
+
+renderer.domElement.addEventListener('dblclick', e => {
+  const p = pick(e.clientX, e.clientY); if (!p) return;
+  stopAuto(); zoomLog = 0;
+  const off = camera.position.clone().sub(controls.target);
+  off.setLength(Math.max(controls.minDistance * 2, off.length() * .5));
+  fly = {t0: performance.now(), a: controls.target.clone(), b: p, ca: camera.position.clone(), cb: p.clone().add(off)};
+});
+function stepFly(now) {
+  if (!fly) return;
+  const k = Math.min(1, (now - fly.t0) / 650), e = 1 - (1 - k) ** 3;
+  controls.target.lerpVectors(fly.a, fly.b, e); camera.position.lerpVectors(fly.ca, fly.cb, e);
+  if (k === 1) fly = null;
+}
+
+function disposeTree(o) {
+  o.traverse(c => {
+    c.geometry?.dispose();
+    for (const m of [].concat(c.material || [])) { const i = lineMats.indexOf(m); if (i >= 0) lineMats.splice(i, 1); m.dispose(); }
+  });
+}
+function disposeModel() {
+  if (!model) return;
+  scene.remove(model); disposeTree(model);
+  for (const m of T.mats) m.dispose();
+  T.tex.dispose(); model = trail = T = null;
+  marker.visible = startPin.visible = endPin.visible = false;
+}
+
+// ---------- info panel
+function showInfo(p, slug) {
+  $('name').textContent = (p.name || pretty(slug)).replace(/^CY:\s*/, '');
+  const bits = [p.difficulty, p.trail_type].filter(Boolean).map(esc);
+  if (p.source_url && /^https:\/\//.test(p.source_url)) bits.push(`<a href="${esc(p.source_url)}" target="_blank" rel="noopener">Wikiloc</a>`);
+  $('sub').innerHTML = bits.join(' · ');
+  const st = [['km', p.distance_km], ['ascent, m', p.ascent_m], ['lowest, m', p.ele_min_m], ['highest, m', p.ele_max_m]].filter(([, v]) => v != null);
+  $('stats').innerHTML = st.map(([k, v]) => `<div><b>${esc(typeof v === 'number' ? (k === 'km' ? v.toFixed(1) : Math.round(v)) : v)}</b><span>${k}</span></div>`).join('');
+}
+
+// ---------- elevation profile
+const PAD = {l: 46, r: 10, t: 8, b: 20};
+const nice = (span, max, steps) => steps.find(s => span / s <= max) || steps.at(-1);
+function drawProfile() {
+  const svg = $('psvg'), W = svg.clientWidth, Hh = svg.clientHeight;
+  if (!T || !W || !Hh) { svg.innerHTML = ''; return; }
+  let lo = Infinity, hi = -Infinity;
+  for (const p of T.rs) { lo = Math.min(lo, p.e); hi = Math.max(hi, p.e); }
+  const pad = Math.max(10, (hi - lo) * .08); lo -= pad; hi += pad;
+  const X = d => PAD.l + d / T.total * (W - PAD.l - PAD.r), Y = e => PAD.t + (1 - (e - lo) / (hi - lo)) * (Hh - PAD.t - PAD.b);
+  const step = Math.max(1, Math.floor(T.rs.length / W));
+  let d = '';
+  for (let i = 0; i < T.rs.length; i += step) d += (d ? 'L' : 'M') + X(T.rs[i].d).toFixed(1) + ',' + Y(T.rs[i].e).toFixed(1);
+  const last = T.rs.at(-1); d += 'L' + X(last.d).toFixed(1) + ',' + Y(last.e).toFixed(1);
+  const floor = Y(lo);
+  const es = nice(hi - lo, 3, [5, 10, 20, 50, 100, 200, 250, 500, 1000]);
+  const ks = nice(T.total / 1000, Math.max(2, W / 90), [.1, .2, .5, 1, 2, 5, 10, 20]);
+  let grid = '';
+  for (let e = Math.ceil(lo / es) * es; e <= hi; e += es)
+    grid += `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${Y(e)}" y2="${Y(e)}" stroke="rgba(232,238,233,.1)"/><text x="${PAD.l - 6}" y="${Y(e) + 4}" text-anchor="end">${e} m</text>`;
+  for (let k = 0; k <= T.total / 1000 + 1e-9; k += ks)
+    grid += `<text x="${X(k * 1000)}" y="${Hh - 4}" text-anchor="middle">${+k.toFixed(1)} km</text>`;
+  svg.innerHTML = `<defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6a2b" stop-opacity=".5"/><stop offset="1" stop-color="#ff6a2b" stop-opacity=".03"/></linearGradient></defs>${grid}
+    <path d="${d}L${X(last.d)},${floor}L${X(0)},${floor}Z" fill="url(#pg)"/><path d="${d}" fill="none" stroke="#ff6a2b" stroke-width="2" stroke-linejoin="round"/>
+    <g id="cur" style="display:none"><line y1="${PAD.t}" y2="${floor}" stroke="#ffd34d" stroke-width="1.5"/><circle r="5" fill="#ffd34d" stroke="#2a1a02" stroke-width="2"/></g>`;
+  T.px = {X, Y};
+  if (T.cursor != null) setCursor(T.cursor);
+}
+function setCursor(t) {
+  const cur = document.getElementById('cur');
+  if (!T || t == null) {
+    if (T) T.cursor = null;
+    marker.visible = false; if (cur) cur.style.display = 'none';
+    $('readout').textContent = 'Hover over the profile'; return;
+  }
+  T.cursor = t;
+  const p = T.rs[Math.round(t * (T.rs.length - 1))];
+  marker.position.copy(trailPos(p)); marker.visible = true;
+  if (cur && T.px) {
+    cur.style.display = '';
+    cur.querySelector('line').setAttribute('transform', `translate(${T.px.X(p.d)},0)`);
+    cur.querySelector('circle').setAttribute('cx', T.px.X(p.d)); cur.querySelector('circle').setAttribute('cy', T.px.Y(p.e));
+  }
+  $('readout').textContent = `${(p.d / 1000).toFixed(2)} km · ${Math.round(p.e)} m`;
+}
+const psvg = $('psvg');
+const onProfile = e => {
+  if (!T) return;
+  const r = psvg.getBoundingClientRect(), t = (e.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r);
+  stopPlay(); setCursor(Math.min(1, Math.max(0, t)));
+};
+psvg.addEventListener('pointermove', onProfile);
+psvg.addEventListener('pointerdown', onProfile);
+psvg.addEventListener('pointerleave', () => { if (!play) setCursor(null); });
+
+// ---------- walk along
+function stopPlay() { play = null; $('play').classList.remove('on'); $('play').textContent = 'Walk ▶'; }
+$('play').addEventListener('click', () => {
+  if (!T) return;
+  if (play) return stopPlay();
+  const from = T.cursor != null && T.cursor < .98 ? T.cursor : 0;
+  play = {t0: performance.now() - from * Math.max(12000, T.total * 1.5), dur: Math.max(12000, T.total * 1.5)};
+  $('play').classList.add('on'); $('play').textContent = 'Stop ■';
+});
+
+// ---------- controls
+$('ex').addEventListener('input', e => {
+  exag = +e.target.value; $('exv').textContent = '×' + exag.toFixed(1);
+  if (!T) return;
+  T.land.scale.y = exag; buildTrail(); if (T.cursor != null) setCursor(T.cursor);
+});
+$('rot').addEventListener('change', e => { controls.autoRotate = e.target.checked; });
+$('lit').addEventListener('change', e => { if (T) T.terrain.material = e.target.checked ? T.mats[0] : T.mats[1]; });
+$('xray').addEventListener('change', e => { const x = trail?.getObjectByName('xray'); if (x) x.visible = e.target.checked; });
+$('reset').addEventListener('click', () => { if (T) fitView(); });
+$('sel').addEventListener('change', e => {
+  if (location.hash.slice(1) === e.target.value) load(e.target.value); else location.hash = e.target.value;
+});
+addEventListener('hashchange', () => {
+  const s = decodeURIComponent(location.hash.slice(1));
+  if (index[s]) { $('sel').value = s; load(s); }
+});
+
+renderer.setAnimationLoop(now => {
+  if (play && T) {
+    const t = (now - play.t0) / play.dur;
+    if (t >= 1) { stopPlay(); setCursor(1); } else setCursor(t);
+  }
+  stepFly(now); stepZoom();
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+// ---------- start
+status('Loading the trail list…');
+try { index = await (await fetch(DATA + 'index.json')).json(); }
+catch { status('Could not load the trail list: are you offline?', true); }
+const slugs = Object.keys(index).sort((a, b) => pretty(a).localeCompare(pretty(b)));
+$('sel').innerHTML = slugs.map(s => `<option value="${esc(s)}">${esc(pretty(s))}${index[s].status === 'done' ? ' ✓' : ''}</option>`).join('');
+if (slugs.length) {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const s = index[h] ? h : index[DEFAULT] ? DEFAULT : slugs[0];
+  $('sel').value = s; load(s);
+}
+}
+</script>
+</body>
+</html>

@@ -18,7 +18,8 @@ glance whether I am on a known trail and which areas I have already covered.
 - A thin centerline on every band for following the exact track.
 - Popup per trail with distance, ascent/descent, elevation range, difficulty,
   trail type (loop, one way, out and back), a Google Maps link to the start of the
-  trail (handy for driving there) and a link to the original on Wikiloc.
+  trail (handy for driving there), a link to the original on Wikiloc and one
+  to the trail's 3D view.
 - Waypoints from the original trail, shown from zoom 14.
 - Live geolocation via `watchPosition`, with an accuracy circle. The bottom panel
   shows the totals (trails and km done) and the nearest trail: "On trail" when
@@ -28,6 +29,12 @@ glance whether I am on a known trail and which areas I have already covered.
   (satellite with roads and place names) base maps, with a metric scale bar.
 - The map is limited to Cyprus and the sea around it, so it cannot be dragged
   away by accident.
+- A 3D view of any trail ([`3d.html`](3d.html), "3D view" in its popup): a
+  relief model of the area around the trail with satellite imagery draped over
+  the terrain and a cut through the ground on its sides, to turn around in your
+  hands. An elevation profile moves a marker along the trail, the wheel zooms to
+  the point under the cursor, a double-click makes a point the centre of
+  rotation, and the relief can be exaggerated up to 4×.
 
 ## Running locally
 
@@ -37,7 +44,7 @@ so it has to be served over HTTP (geolocation also needs a secure context —
 
 ```sh
 python3 -m http.server 8000
-# open http://localhost:8000/
+# open http://localhost:8000/ (and http://localhost:8000/3d.html for the 3D view)
 ```
 
 ## Managing trails
@@ -147,6 +154,32 @@ status color.
 
 The distance to the nearest trail is the minimum point-to-segment distance in a
 local equirectangular projection around the current position.
+
+### 3D view
+
+[`3d.html`](3d.html) is a separate page on [three.js](https://threejs.org/) 0.170,
+loaded from jsDelivr as ES modules. The trail id comes from the URL hash
+(`3d.html#avakas-gorge-nature-trail`); the page reads the same `trails/` files.
+
+- The model is a square around the trail, 30% larger than its bounding box plus
+  600 m. Its elevation comes from the
+  [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) in Terrarium
+  encoding (`height = R·256 + G + B/256 − 32768`), which in Cyprus is SRTM at about
+  30 m; the sea floor is cut off at 0 m, so the sea stays flat. The texture is Esri
+  World Imagery at the highest zoom that keeps it within 4096 px. Both are
+  stitched from tiles into a canvas covering exactly that square.
+- The terrain is a grid of up to 401×401 vertices sampled bilinearly from the
+  elevation canvas. Walls drop from its four edges to a base below the lowest
+  point, and the vertical exaggeration only scales the model along the up axis.
+- The track is resampled every few metres and laid on the terrain surface (not
+  at its GPS elevation, which does not match the model), as a line of constant
+  screen width (`Line2`) with a dark outline. The part hidden behind hills is
+  drawn faintly with an inverted depth test. The profile below uses the track's
+  own elevations.
+- Zooming does not use the orbit control's zoom: the point under the cursor is
+  found by marching the cursor ray over the elevation grid, and the camera and the
+  orbit centre are both scaled towards it, so the point stays under the cursor
+  and rotation then turns around the area being looked at.
 
 ## Data
 

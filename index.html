@@ -416,7 +416,7 @@
       if (p.difficulty) more.push(escapeHtml(p.difficulty));
       more.push(p.trail_type ? escapeHtml(p.trail_type) : p.loop ? 'Loop' : 'One way');
       html += '<span class="muted">' + more.join(' · ') + '</span><br>';
-      var links = [];
+      var links = ['<a href="3d.html#' + encodeURIComponent(t.id) + '">3D view</a>'];
       var start = t.latlngs[0][0];
       links.push('<a href="https://www.google.com/maps/search/?api=1&amp;query=' +
         start[0].toFixed(6) + ',' + start[1].toFixed(6) + '" target="_blank" rel="noopener">Start on Google Maps ↗</a>');
